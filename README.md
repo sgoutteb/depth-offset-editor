@@ -20,6 +20,7 @@ The toolkit:
 ![before / after](docs/before_after_846B.jpg)
 *PHerc0846B, segment seed_3170_3561_6594: Argus‑v3 on the original VC3D surface (top) and on the
 surface corrected with the editor (bottom, 15×15 grid, 65 cells moved by −11…+7 voxels).*
+**Interactive before/after slider:** [](docs/compare/index.html) (open locally, or via GitHub Pages).
 
 All formats are the community ones: **tifxyz** surfaces in and out, **OME‑Zarr** renders from
 `vc_render_tifxyz`, predictions from `vesuvius.ink_detection.inference.infer` (villa).
@@ -47,6 +48,7 @@ repository.
 | `scripts/make_interface.py` | writes `index.html` (the editor) from `interface/template.html` |
 | `interface/template.html` | the editor (plain HTML + JavaScript, works from `file://`) |
 | `scripts/apply_offsets.py` | applies the saved offsets to a tifxyz → new tifxyz |
+| `scripts/make_compare.py` | before/after comparison page with a slider (two predictions of the same surface grid) |
 | `scripts/make_views.py` | result images: raw prediction, prediction and surface render with grid and offsets |
 | `scripts/shift_tifxyz.py` | moves a whole surface by a constant number of voxels (jump to the next sheet) |
 | `scripts/convert_inkswarm_checkpoint.py` | converts an ink‑swarm fine‑tune to the villa inference layout (fixes a silent `missing_keys=244` problem, see below) |
@@ -140,6 +142,7 @@ vc_render_tifxyz --volume <volume> --segmentation work/surface_corrected --zarr-
 python -m vesuvius.ink_detection.inference.infer work/corrected_28.zarr argus-v3.pth work/pred/prediction.tif \
   --overlap 0.5 --blend-mode hann --direction forward
 python scripts/make_views.py work/pred/prediction.tif work/corrected_28.zarr work/views --offsets offsets.json
+python scripts/make_compare.py work/sweep/k_0/prediction.tif work/pred/prediction.tif work/compare \n  --before-label "original surface" --after-label "after depth offsets"
 ```
 
 ![annotated](docs/annotated_offsets_846B.jpg)
