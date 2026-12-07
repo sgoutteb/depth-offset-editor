@@ -17,6 +17,13 @@ The toolkit:
 3. turns the chosen offsets into a **new tifxyz surface** (vertices moved along the normals, blended
    between cells), which can then be re-rendered, re-inferred, or loaded in VC3D like any segment.
 
+The editor is also a **quality-control view of the papyrus surface**: switching the image from the
+prediction to the **surface render** (the CT intensity at the same depth) shows the papyrus itself, cell
+by cell and depth by depth. This makes it easy to spot **scan artefacts** (rings, streaks, bright
+inclusions), **folds, cracks and delaminated layers**, and **badly segmented areas** where the surface
+leaves the sheet, jumps to a neighbouring wrap or cuts across several layers (the fibre pattern breaks
+up). Such cells can then be corrected with an offset, or excluded when reading the ink prediction.
+
 ![before / after](docs/before_after_846B.jpg)
 *PHerc0846B, segment seed_3170_3561_6594: Argus‑v3 on the original VC3D surface (top) and on the
 surface corrected with the editor (bottom, 15×15 grid, 65 cells moved by −11…+7 voxels).*
@@ -112,7 +119,8 @@ Open `work/editor/index.html` in the browser (double click; no web server needed
   and assembled cell by cell;
 - **Grid size** slider: 5 × 5 … 26 × 26 cells (existing offsets are resampled when the grid changes);
 - **show: prediction / surface render**: the CT at the selected depth, to check that a cell stays on
-  the papyrus sheet (fibres) rather than in a gap or another wrap;
+  the papyrus sheet (fibres) rather than in a gap or another wrap, and to spot scan artefacts, folds
+  or badly segmented areas;
 - **mirror horizontal / vertical**, grid lines, k labels, contrast;
 - the work is kept in the browser (localStorage); **Save** downloads the offsets:
 
