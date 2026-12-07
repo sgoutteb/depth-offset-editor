@@ -130,6 +130,13 @@ Open `work/editor/index.html` in the browser (double click; no web server needed
 - **show: prediction / surface render**: the CT at the selected depth, to check that a cell stays on
   the papyrus sheet (fibres) rather than in a gap or another wrap, and to spot scan artefacts, folds
   or badly segmented areas;
+- **depth strip**: the hovered cell (with half a cell of context) at its neighbouring depths, ±8 voxels
+  by step 2 or ±4 by step 1. A real letter keeps its shape over a few voxels and fades out progressively;
+  if the shape exists at one depth only, or turns into a different letter 1–2 voxels away, the offset is
+  probably inventing it;
+- **⚠ warn at N vx** (default 10, about one sheet spacing at 8–9 µm; 0 = off): cells whose offset, or
+  whose jump from a neighbouring cell, reaches N voxels get an orange frame. They may have moved onto the
+  next wrap and should be checked on CT cross-sections before any reading is claimed;
 - **mirror horizontal / vertical**, grid lines, k labels, contrast;
 - the work is kept in the browser (localStorage); **Save** downloads the offsets:
 
@@ -137,10 +144,13 @@ Open `work/editor/index.html` in the browser (double click; no web server needed
 { "surface": "PHerc0846B seed_3170_3561_6594_fwd",
   "reference": "k relative to the original surface, direction fwd",
   "grid": [15, 15],
-  "decalages": { "D9": -11, "E9": -11, "G2": 6, "H11": 6, "M11": -5 } }
+  "decalages": { "D9": -11, "E9": -11, "G2": 6, "H11": 6, "M11": -5 },
+  "warn_threshold_voxels": 10,
+  "warnings": ["D9 (|k|=11, jump 11)", "D10 (|k|=10, jump 10)", "E9 (|k|=11, jump 11)"] }
 ```
 
-Rows are letters (A…), columns numbers (1…); cells not listed stay at 0.
+Rows are letters (A…), columns numbers (1…); cells not listed stay at 0. `warnings` is informative
+(`apply_offsets.py` ignores it) and travels with the offsets, so a reviewer sees which cells need checking.
 
 ### 5. New surface
 
@@ -197,8 +207,11 @@ bash pipeline.sh apply   surface/ work/ s3://.../volume.zarr/ offsets.json forwa
   surface within 0.08 voxel. `node tests/test_grid_resize.js interface/template.html` runs the check.
 - **Limits.** The editor shows each cell at its own depth without the blending; the corrected surface is
   smoother at cell borders. The offsets are chosen by eye on the model output, so the tool can also make
-  noise look letter-like: compare with the original surface and, when possible, with a second model
-  (e.g. geometric mean of Reader‑v3 and Argus‑v3).
+  noise look letter-like. Use the depth strip (the letter must be stable over neighbouring depths), the
+  sheet-spacing warnings (cross-sections of the CT must show the stretch under a letter on one papyrus
+  layer, not on the next wrap), compare with the original surface and, when possible, with a second model
+  (e.g. geometric mean of Reader‑v3 and Argus‑v3). Fewer degrees of freedom also help: a coarser grid, or
+  one offset per text line rather than per cell. Thanks to the Vesuvius Discord community for these checks.
 - **Memory.** A 47-layer render of a 3–4 k px surface needs a few GB; keep `--cache-gb` low on 16 GB
   machines.
 
