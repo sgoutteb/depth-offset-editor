@@ -14,7 +14,8 @@
   label { display:flex; align-items:center; gap:6px; }
   select { background:#2c2c30; color:var(--fg); border:1px solid #555; border-radius:4px; padding:2px 4px; }
   #help { color:#aaa; font-size:13px; }
-  #status { color:var(--accent); }
+  /* own full-width line: a longer status (warnings) must never reflow the header and shift the image under the mouse */
+  #status { color:var(--accent); flex-basis:100%; min-height:1.4em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   #area { padding:12px 16px; }
   canvas { display:block; max-width:100%; height:auto; cursor:pointer; }
   #list { padding:0 16px 16px; font-family:ui-monospace, Consolas, monospace; color:#ccc; white-space:pre-wrap; }
