@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Depth offsets – __NAME__</title>
+<style>
+  :root { --bg:#1b1b1d; --fg:#e8e8e8; --accent:#ffd84a; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:14px/1.4 system-ui, sans-serif; }
+  header { padding:10px 16px; display:flex; flex-wrap:wrap; gap:10px 14px; align-items:center; border-bottom:1px solid #333; }
+  header h1 { font-size:16px; margin:0 8px 0 0; }
+  button { background:#2c2c30; color:var(--fg); border:1px solid #555; border-radius:6px; padding:6px 12px; cursor:pointer; font-size:14px; }
+  button.save { background:#2f5f33; border-color:#59d36b; font-weight:600; }
+  button:hover { filter:brightness(1.2); }
+  label { display:flex; align-items:center; gap:6px; }
+  select { background:#2c2c30; color:var(--fg); border:1px solid #555; border-radius:4px; padding:2px 4px; }
+  #help { color:#aaa; font-size:13px; }
+  #status { color:var(--accent); }
+  #area { padding:12px 16px; }
+  canvas { display:block; max-width:100%; height:auto; cursor:pointer; }
+  #list { padding:0 16px 16px; font-family:ui-monospace, Consolas, monospace; color:#ccc; white-space:pre-wrap; }
+</style>
+</head>
+<body>
+<header>
+  <h1>__NAME__ – per-cell depth offsets (Argus‑v3)</h1>
+  <span id="help">left click: k+1 · right click: k−1 · middle click: k=0 · k from __KMIN__ to +__KMAX__</span>
+  <label>Grid size <input type="range" id="grid" min="5" max="26" step="1" value="10"> <span id="gridval">10 × 10</span></label>
+  <label>show <select id="mode"><option value="pred">prediction</option><option value="ct">surface render</option></select></label>
+  <label><input type="checkbox" id="lines" checked> grid lines</label>
+  <label><input type="checkbox" id="values" checked> k values</label>
+  <label><input type="checkbox" id="mh"> mirror horizontal</label>
+  <label><input type="checkbox" id="mv"> mirror vertical</label>
+  <label>contrast <input type="range" id="gamma" min="0.4" max="1.6" step="0.05" value="1"></label>
+  <button id="reset">Reset all to 0</button>
+  <button id="save" class="save">Save (download __FILE__)</button>
+  <span id="status">loading images…</span>
+</header>
+<div id="area"><canvas id="c"></canvas></div>
+<div id="list"></div>
+<script>
+const KMIN = __KMIN__, KMAX = __KMAX__, NIMG = KMAX - KMIN + 1;
+const KEY = "__KEY__", FILE = "__FILE__", SURFACE = "__NAME__", REFERENCE = "__REF__";
+const ROWS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+const $ = id => document.getElementById(id);
+let N = 10, k = Array.from({length: 10}, () => Array(10).fill(0));
+// restore (old format = 10x10 array, new format = {n, k})
+try {
+  const s = JSON.parse(localStorage.getItem(KEY) || "null");
+  if (Array.isArray(s) && s.length === 10) { k = s; N = 10; }
+  else if (s && s.n && s.k) { N = s.n; k = s.k; }
+} catch (e) {}
+["mh", "mv", "lines", "values"].forEach(id => { try { const v = localStorage.getItem(KEY + "_" + id); if (v !== null) $(id).checked = v === "1"; } catch (e) {} });
+try { const m = localStorage.getItem(KEY + "_mode"); if (m) $("mode").value = m; } catch (e) {}
+$("grid").value = N; $("gridval").textContent = N + " × " + N;
+function save() {
+  try {
+    localStorage.setItem(KEY, JSON.stringify({n: N, k}));
+    ["mh", "mv", "lines", "values"].forEach(id => localStorage.setItem(KEY + "_" + id, $(id).checked ? "1" : "0"));
+    localStorage.setItem(KEY + "_mode", $("mode").value);
+  } catch (e) {}
+}
+const c = $("c"), ctx = c.getContext("2d");
+const imgs = {}, cts = {};
+let loaded = 0, ctOk = 0, ctKo = 0;
+const name = v => "img/k_" + (v < 0 ? "m" + (-v) : String(v)) + ".png";
+for (let v = KMIN; v <= KMAX; v++) {
+  const im = new Image();
+  im.onload = () => { loaded++; if (loaded === NIMG) { c.width = im.width; c.height = im.height; } draw(); };
+  im.src = name(v); imgs[v] = im;
+  const ic = new Image();
+  ic.onload = () => { ctOk++; draw(); }; ic.onerror = () => { ctKo++; draw(); };
+  ic.src = name(v).replace("img/", "img_ct/"); cts[v] = ic;
+}
+function resizeGrid(n) {
+  const old = k, on = N, nk = Array.from({length: n}, () => Array(n).fill(0));
+  for (let r = 0; r < n; r++) for (let q = 0; q < n; q++) {
+    const orr = Math.min(on - 1, Math.floor((r + 0.5) * on / n)), oq = Math.min(on - 1, Math.floor((q + 0.5) * on / n));
+    nk[r][q] = old[orr][oq];
+  }
+  N = n; k = nk; $("gridval").textContent = n + " × " + n; save(); draw();
+}
+function draw() {
+  if (loaded < NIMG) { $("status").textContent = `loading ${loaded}/${NIMG}…`; return; }
+  const W = c.width, H = c.height, cw = W / N, ch = H / N;
+  const MH = $("mh").checked, MV = $("mv").checked, CT = $("mode").value === "ct";
+  const g = parseFloat($("gamma").value);
+  ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
+  ctx.filter = g === 1 ? "none" : `contrast(${g})`;
+  for (let r = 0; r < N; r++) for (let q = 0; q < N; q++) {
+    const x = Math.round(q * cw), y = Math.round(r * ch), w = Math.round((q + 1) * cw) - x, h = Math.round((r + 1) * ch) - y;
+    const rd = MV ? N - 1 - r : r, qd = MH ? N - 1 - q : q;
+    const dx = Math.round(qd * cw), dy = Math.round(rd * ch);
+    const v = k[r][q], src = (CT && cts[v].complete && cts[v].naturalWidth) ? cts[v] : imgs[v];
+    ctx.save(); ctx.translate(dx + (MH ? w : 0), dy + (MV ? h : 0)); ctx.scale(MH ? -1 : 1, MV ? -1 : 1);
+    ctx.drawImage(src, x, y, w, h, 0, 0, w, h); ctx.restore();
+  }
+  ctx.filter = "none";
+  if (CT) $("status").textContent = ctOk ? `surface render (${ctOk} depths)` : (ctKo ? "surface render NOT AVAILABLE yet for this segment – showing prediction" : "loading surface render…");
+  else $("status").textContent = "prediction";
+  if ($("lines").checked) {
+    ctx.strokeStyle = "rgba(190,50,50,0.9)"; ctx.lineWidth = 1.5;
+    for (let q = 0; q <= N; q++) { ctx.beginPath(); ctx.moveTo(q * cw, 0); ctx.lineTo(q * cw, H); ctx.stroke(); }
+    for (let r = 0; r <= N; r++) { ctx.beginPath(); ctx.moveTo(0, r * ch); ctx.lineTo(W, r * ch); ctx.stroke(); }
+  }
+  const fs = Math.max(9, Math.min(18, Math.round(Math.min(cw, ch) / 7))), fv = Math.max(10, Math.min(24, Math.round(Math.min(cw, ch) / 5)));
+  ctx.textBaseline = "top";
+  for (let r = 0; r < N; r++) for (let q = 0; q < N; q++) {
+    const x = (MH ? N - 1 - q : q) * cw, y = (MV ? N - 1 - r : r) * ch;
+    ctx.font = `bold ${fs}px system-ui`; ctx.fillStyle = "rgba(255,120,120,0.95)"; ctx.fillText(ROWS[r] + (q + 1), x + 3, y + 2);
+    const v = k[r][q];
+    if ($("values").checked && v !== 0) {
+      ctx.font = `bold ${fv}px system-ui`; ctx.fillStyle = v > 0 ? "#59d36b" : "#5fb7ff";
+      ctx.fillText((v > 0 ? "+" : "") + v, x + 3, y + ch - fv - 3);
+    }
+  }
+  const lst = [];
+  for (let r = 0; r < N; r++) for (let q = 0; q < N; q++) if (k[r][q] !== 0) lst.push(ROWS[r] + (q + 1) + "=" + k[r][q]);
+  $("list").textContent = `Grid ${N} × ${N}. ` + (lst.length ? "Offsets: " + lst.join(", ") : "No offset (all cells at 0).");
+}
+function cellAt(ev) {
+  const b = c.getBoundingClientRect();
+  const x = (ev.clientX - b.left) * c.width / b.width, y = (ev.clientY - b.top) * c.height / b.height;
+  let r = Math.min(N - 1, Math.floor(y / (c.height / N))), q = Math.min(N - 1, Math.floor(x / (c.width / N)));
+  if ($("mv").checked) r = N - 1 - r;
+  if ($("mh").checked) q = N - 1 - q;
+  return [r, q];
+}
+c.addEventListener("contextmenu", e => e.preventDefault());
+c.addEventListener("mousedown", e => {
+  e.preventDefault();
+  const [r, q] = cellAt(e);
+  if (e.button === 0) k[r][q] = Math.min(KMAX, k[r][q] + 1);
+  else if (e.button === 2) k[r][q] = Math.max(KMIN, k[r][q] - 1);
+  else if (e.button === 1) k[r][q] = 0;
+  save(); draw();
+});
+$("grid").addEventListener("input", e => resizeGrid(parseInt(e.target.value, 10)));
+["lines", "values", "gamma", "mh", "mv", "mode"].forEach(id => { $(id).addEventListener("input", () => { save(); draw(); }); $(id).addEventListener("change", () => { save(); draw(); }); });
+$("reset").onclick = () => { if (confirm("Reset all cells to 0?")) { k = k.map(l => l.map(() => 0)); save(); draw(); } };
+$("save").onclick = () => {
+  const out = { surface: SURFACE, reference: REFERENCE, grid: [N, N], decalages: {} };
+  for (let r = 0; r < N; r++) for (let q = 0; q < N; q++) if (k[r][q] !== 0) out.decalages[ROWS[r] + (q + 1)] = k[r][q];
+  const blob = new Blob([JSON.stringify(out, null, 1)], {type: "application/json"});
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = FILE; a.click();
+  $("status").textContent = FILE + " downloaded";
+};
+</script>
+</body>
+</html>
