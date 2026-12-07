@@ -130,6 +130,12 @@ Open `work/editor/index.html` in the browser (double click; no web server needed
 - **show: prediction / surface render**: the CT at the selected depth, to check that a cell stays on
   the papyrus sheet (fibres) rather than in a gap or another wrap, and to spot scan artefacts, folds
   or badly segmented areas;
+- **show: ink over CT** with an **ink opacity** slider and an **ink colour**: the prediction drawn in colour
+  on top of the surface render at the same depth, to see at once whether strokes follow the papyrus;
+- **ink stretch**: display floor / ceiling of the ink probability (values below the floor are black, above
+  the ceiling full ink), with presets *linear 0–1*, *floor 0.25* (Reader‑v3/v4) and *floor 0.5* (v8‑in), or
+  custom values. Different models use different probability ranges; a floor of 0.25 also removes the weak
+  background haze in the ink-over-CT view;
 - **depth strip**: the hovered cell (with half a cell of context) at its neighbouring depths, ±8 voxels
   by step 2 or ±4 by step 1. A real letter keeps its shape over a few voxels and fades out progressively;
   if the shape exists at one depth only, or turns into a different letter 1–2 voxels away, the offset is

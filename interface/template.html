@@ -34,7 +34,12 @@
   <h1>__NAME__ – per-cell depth offsets (Argus‑v3)</h1>
   <span id="help">left click: k+1 · right click: k−1 · middle click: k=0 · k from __KMIN__ to +__KMAX__</span>
   <label>Grid size <input type="range" id="grid" min="5" max="26" step="1" value="10"> <span id="gridval">10 × 10</span></label>
-  <label>show <select id="mode"><option value="pred">prediction</option><option value="ct">surface render</option></select></label>
+  <label>show <select id="mode"><option value="pred">prediction</option><option value="ct">surface render</option><option value="ov">ink over CT</option></select></label>
+  <label title="Opacity of the ink in the 'ink over CT' view">ink opacity <input type="range" id="opacity" min="0" max="1" step="0.05" value="0.6"></label>
+  <label>ink colour <select id="inkcol"><option value="yellow">yellow</option><option value="red">red</option><option value="cyan">cyan</option><option value="green">green</option><option value="white">white</option></select></label>
+  <label title="Display stretch of the ink probability: values below the floor are black, values above the ceiling are full ink. Different models need different stretches.">ink stretch
+    <select id="stretch"><option value="0,1">linear 0–1</option><option value="0.25,1">floor 0.25 (Reader‑v3/v4)</option><option value="0.5,1">floor 0.5 (v8‑in)</option><option value="custom">custom</option></select>
+    <input type="number" id="floor" min="0" max="0.99" step="0.05" value="0"> – <input type="number" id="ceil" min="0.01" max="1" step="0.05" value="1"></label>
   <label><input type="checkbox" id="lines" checked> grid lines</label>
   <label><input type="checkbox" id="values" checked> k values</label>
   <label><input type="checkbox" id="mh"> mirror horizontal</label>
@@ -49,6 +54,7 @@
 </header>
 <div id="area"><canvas id="c"></canvas></div>
 <div id="list"></div>
+<svg id="filters" width="0" height="0" style="position:absolute" aria-hidden="true"></svg>
 <div id="strippanel"><div id="striptitle"></div><canvas id="sc"></canvas>
   <div id="striphelp">A real letter keeps its shape over a few voxels and fades out progressively. If the shape appears at one depth only,
   or turns into a different letter 1–2 voxels away, the offset is probably inventing it.</div></div>
@@ -64,7 +70,7 @@ try {
   if (Array.isArray(s) && s.length === 10) { k = s; N = 10; }
   else if (s && s.n && s.k) { N = s.n; k = s.k; }
 } catch (e) {}
-const CHECKS = ["mh", "mv", "lines", "values", "strip"], VALUES = ["mode", "stripstep", "warn"];
+const CHECKS = ["mh", "mv", "lines", "values", "strip"], VALUES = ["mode", "stripstep", "warn", "opacity", "inkcol", "stretch", "floor", "ceil"];
 CHECKS.forEach(id => { try { const v = localStorage.getItem(KEY + "_" + id); if (v !== null) $(id).checked = v === "1"; } catch (e) {} });
 VALUES.forEach(id => { try { const v = localStorage.getItem(KEY + "_" + id); if (v !== null) $(id).value = v; } catch (e) {} });
 $("grid").value = N; $("gridval").textContent = N + " × " + N;
@@ -95,24 +101,53 @@ function resizeGrid(n) {
   }
   N = n; k = nk; $("gridval").textContent = n + " × " + n; save(); draw();
 }
+// ---- ink display: stretch (floor / ceiling) and ink over CT, done with SVG filters (no pixel read-back, so it
+// also works when the page is opened from file://, where canvases holding local images cannot be read)
+const INKCOL = { yellow: [1, 0.85, 0.1], red: [1, 0.15, 0.1], cyan: [0.1, 0.9, 1], green: [0.3, 1, 0.3], white: [1, 1, 1] };
+let FILT = 0;
+function stretchValues() {
+  const f = Math.max(0, Math.min(0.99, parseFloat($("floor").value) || 0));
+  const cl = Math.max(f + 0.01, Math.min(1, isNaN(parseFloat($("ceil").value)) ? 1 : parseFloat($("ceil").value)));
+  return [f, cl];
+}
+function updateFilters() {
+  const [f, cl] = stretchValues(), s = 1 / (cl - f), b = -f / (cl - f), col = INKCOL[$("inkcol").value] || INKCOL.yellow;
+  const ct = `<feComponentTransfer>${["R", "G", "B"].map(ch => `<feFunc${ch} type="linear" slope="${s}" intercept="${b}"/>`).join("")}</feComponentTransfer>`;
+  FILT++;   // new ids on every change, so no browser keeps a cached filter
+  $("filters").innerHTML = `<filter id="st${FILT}" color-interpolation-filters="sRGB">${ct}</filter>` +
+    `<filter id="ov${FILT}" color-interpolation-filters="sRGB">${ct}<feColorMatrix type="matrix" values="0 0 0 0 ${col[0]}  0 0 0 0 ${col[1]}  0 0 0 0 ${col[2]}  1 0 0 0 0"/></filter>`;
+}
+// draws depth v of the source rectangle into (0,0,dw,dh) of the current transform, in the selected view
+function drawView(cx, mode, v, sx, sy, sw, sh, dw, dh) {
+  const g = parseFloat($("gamma").value), con = g === 1 ? "" : ` contrast(${g})`;
+  const ctAvail = cts[v].complete && cts[v].naturalWidth;
+  if (mode === "pred" || !ctAvail) {
+    cx.filter = `url(#st${FILT})${con}`; cx.drawImage(imgs[v], sx, sy, sw, sh, 0, 0, dw, dh);
+  } else {
+    cx.filter = con.trim() || "none"; cx.drawImage(cts[v], sx, sy, sw, sh, 0, 0, dw, dh);
+    if (mode === "ov") {
+      cx.filter = `url(#ov${FILT})`; cx.globalAlpha = parseFloat($("opacity").value);
+      cx.drawImage(imgs[v], sx, sy, sw, sh, 0, 0, dw, dh); cx.globalAlpha = 1;
+    }
+  }
+  cx.filter = "none";
+}
 function draw() {
   if (loaded < NIMG) { $("status").textContent = `loading ${loaded}/${NIMG}…`; return; }
   const W = c.width, H = c.height, cw = W / N, ch = H / N;
-  const MH = $("mh").checked, MV = $("mv").checked, CT = $("mode").value === "ct";
-  const g = parseFloat($("gamma").value);
+  const MH = $("mh").checked, MV = $("mv").checked, MODE = $("mode").value, CT = MODE !== "pred";
   ctx.fillStyle = "#000"; ctx.fillRect(0, 0, W, H);
-  ctx.filter = g === 1 ? "none" : `contrast(${g})`;
   for (let r = 0; r < N; r++) for (let q = 0; q < N; q++) {
     const x = Math.round(q * cw), y = Math.round(r * ch), w = Math.round((q + 1) * cw) - x, h = Math.round((r + 1) * ch) - y;
     const rd = MV ? N - 1 - r : r, qd = MH ? N - 1 - q : q;
     const dx = Math.round(qd * cw), dy = Math.round(rd * ch);
-    const v = k[r][q], src = (CT && cts[v].complete && cts[v].naturalWidth) ? cts[v] : imgs[v];
     ctx.save(); ctx.translate(dx + (MH ? w : 0), dy + (MV ? h : 0)); ctx.scale(MH ? -1 : 1, MV ? -1 : 1);
-    ctx.drawImage(src, x, y, w, h, 0, 0, w, h); ctx.restore();
+    drawView(ctx, MODE, k[r][q], x, y, w, h, w, h); ctx.restore();
   }
-  ctx.filter = "none";
   const warns = warnings();
-  let st = CT ? (ctOk ? `surface render (${ctOk} depths)` : (ctKo ? "surface render NOT AVAILABLE yet for this segment – showing prediction" : "loading surface render…")) : "prediction";
+  const [f, cl] = stretchValues(), str = (f > 0 || cl < 1) ? ` · stretch ${f}–${cl}` : "";
+  let st = CT ? (ctOk ? (MODE === "ov" ? `ink over CT (${ctOk} depths)` : `surface render (${ctOk} depths)`) : (ctKo ? "surface render NOT AVAILABLE yet for this segment – showing prediction" : "loading surface render…")) : "prediction";
+  if (MODE !== "ct") st += str;
   if (warns.size) st += ` · ⚠ ${warns.size} cell${warns.size > 1 ? "s" : ""} near the sheet spacing`;
   $("status").textContent = st;
   if ($("lines").checked) {
@@ -177,8 +212,8 @@ function drawStrip() {
   const show = $("strip").checked && hover && loaded === NIMG;
   $("strippanel").style.display = show ? "block" : "none";
   if (!show) return;
-  const [r, q] = hover, v0 = k[r][q], step = parseInt($("stripstep").value, 10), CT = $("mode").value === "ct";
-  const MH = $("mh").checked, MV = $("mv").checked, g = parseFloat($("gamma").value);
+  const [r, q] = hover, v0 = k[r][q], step = parseInt($("stripstep").value, 10), MODE = $("mode").value, CT = MODE !== "pred";
+  const MH = $("mh").checked, MV = $("mv").checked;
   const W = c.width, H = c.height, cw = W / N, ch = H / N;
   // the cell plus half a cell of context on each side (letters often cross cell borders)
   const cx0 = Math.round(q * cw), cy0 = Math.round(r * ch), cw0 = Math.round((q + 1) * cw) - cx0, ch0 = Math.round((r + 1) * ch) - cy0;
@@ -192,17 +227,16 @@ function drawStrip() {
     sctx.font = "bold 13px system-ui"; sctx.textBaseline = "top"; sctx.fillStyle = v === v0 ? "#ffd84a" : "#ccc";
     sctx.fillText((v === v0 ? "k=" : "") + (v > 0 ? "+" : "") + v + (v === v0 ? " (set)" : ""), tx + 2, 2);
     if (v < KMIN || v > KMAX) { sctx.fillStyle = "#2a2a2e"; sctx.fillRect(tx, 20, tile, th); continue; }
-    const src = (CT && cts[v].complete && cts[v].naturalWidth) ? cts[v] : imgs[v];
-    sctx.save(); sctx.filter = g === 1 ? "none" : `contrast(${g})`;
+    sctx.save();
     sctx.translate(tx + (MH ? tile : 0), 20 + (MV ? th : 0)); sctx.scale(MH ? -1 : 1, MV ? -1 : 1);
-    sctx.drawImage(src, x, y, w, h, 0, 0, tile, th);
-    sctx.filter = "none"; sctx.strokeStyle = "rgba(255,90,90,0.8)"; sctx.lineWidth = 1.5; sctx.setLineDash([4, 3]);
+    drawView(sctx, MODE, v, x, y, w, h, tile, th);
+    sctx.strokeStyle = "rgba(255,90,90,0.8)"; sctx.lineWidth = 1.5; sctx.setLineDash([4, 3]);
     sctx.strokeRect((cx0 - x) * tile / w, (cy0 - y) * th / h, cw0 * tile / w, ch0 * th / h); sctx.restore();
     if (v === v0) { sctx.strokeStyle = "#ffd84a"; sctx.lineWidth = 3; sctx.strokeRect(tx + 1.5, 21.5, tile - 3, th - 3); }
   }
   const wv = warnings().get(r + "," + q);
   $("striptitle").innerHTML = `Cell ${ROWS[r]}${q + 1} · k = ${(v0 > 0 ? "+" : "") + v0} · neighbouring depths (step ${step})` +
-    (CT ? " · surface render" : "") + (wv ? ` · <span class="w">⚠ ${wv.replace(/^\S+ /, "")}</span>` : "");
+    (MODE === "ct" ? " · surface render" : MODE === "ov" ? " · ink over CT" : "") + (wv ? ` · <span class="w">⚠ ${wv.replace(/^\S+ /, "")}</span>` : "");
 }
 c.addEventListener("mousemove", e => {
   // keep the panel on the half of the screen away from the mouse, so it never hides the hovered cell
@@ -230,7 +264,20 @@ c.addEventListener("mousedown", e => {
 });
 $("grid").addEventListener("input", e => { hover = null; resizeGrid(parseInt(e.target.value, 10)); });
 window.addEventListener("resize", drawStrip);
-["lines", "values", "gamma", "mh", "mv", "mode", "strip", "stripstep", "warn"].forEach(id => { $(id).addEventListener("input", () => { save(); draw(); }); $(id).addEventListener("change", () => { save(); draw(); }); });
+// stretch presets <-> floor/ceiling inputs (registered before the generic listeners, so filters are rebuilt first)
+function syncPreset() {
+  const [f, cl] = [parseFloat($("floor").value), parseFloat($("ceil").value)];
+  const match = [...$("stretch").options].find(o => o.value === `${f},${cl}`);
+  $("stretch").value = match ? match.value : "custom";
+}
+$("stretch").addEventListener("change", () => {
+  if ($("stretch").value !== "custom") { const [f, cl] = $("stretch").value.split(","); $("floor").value = f; $("ceil").value = cl; }
+  updateFilters();
+});
+["floor", "ceil"].forEach(id => $(id).addEventListener("input", () => { syncPreset(); updateFilters(); }));
+$("inkcol").addEventListener("change", updateFilters);
+updateFilters();
+["lines", "values", "gamma", "mh", "mv", "mode", "strip", "stripstep", "warn", "opacity", "inkcol", "stretch", "floor", "ceil"].forEach(id => { $(id).addEventListener("input", () => { save(); draw(); }); $(id).addEventListener("change", () => { save(); draw(); }); });
 $("reset").onclick = () => { if (confirm("Reset all cells to 0?")) { k = k.map(l => l.map(() => 0)); save(); draw(); } };
 $("save").onclick = () => {
   const out = { surface: SURFACE, reference: REFERENCE, grid: [N, N], decalages: {} };
