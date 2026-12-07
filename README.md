@@ -5,7 +5,7 @@ ink-detection model reads the papyrus sheet that actually carries the ink.
 
 > 🧩 **Try it online on PHerc0846B:** <https://gouttebroze.go.yj.fr/Vesuvius/index.html>
 > No installation needed: click the cells to move each piece of the surface up or down in depth and
-> watch the letters come into focus, like a puzzle. Save your offsets and share them with the community!
+> watch the letters come into focus, like a vintage children cube puzzle. Save your offsets and share them or the new surface with the community!
 
 Automatic tracing (e.g. `vc_grow_seg_from_seed` in VC3D) often follows the brightest sheet, or drifts a
 few voxels off it. Ink detection models such as Reader‑v3 / Argus‑v3 read a fixed 17‑layer window
