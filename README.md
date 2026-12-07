@@ -32,8 +32,11 @@ repository.
 ## Requirements
 
 - The `vesuvius` package and its environment from [ScrollPrize/villa](https://github.com/ScrollPrize/villa)
-  (`vesuvius/`, e.g. `uv sync --extra models`), with a CUDA GPU. Our scripts import
+  (`vesuvius/`, e.g. `uv sync --extra models`). Our scripts import
   `vesuvius.ink_detection.inference.infer`.
+- **A GPU is not required.** villa's inference picks the accelerator automatically (CUDA, then Apple MPS,
+  otherwise CPU). On CPU the depth sweep is much slower, so start with a small range (e.g. `K=5`) or a
+  small surface; the editor, `apply_offsets.py` and the other scripts do not need a GPU at all.
 - `vc_render_tifxyz` from VC3D (the Linux AppImage works under WSL2).
 - An ink checkpoint, e.g. **Argus‑v3** (`argus-v3.pth`, <https://huggingface.co/ruiconte/argus-v3>) or Reader‑v3.
 - Python packages already in that env: `numpy`, `scipy`, `tifffile`, `zarr`, `Pillow`, `torch`.
@@ -52,7 +55,7 @@ repository.
 | `scripts/make_views.py` | result images: raw prediction, prediction and surface render with grid and offsets |
 | `scripts/shift_tifxyz.py` | moves a whole surface by a constant number of voxels (jump to the next sheet) |
 | `scripts/convert_inkswarm_checkpoint.py` | converts an ink‑swarm fine‑tune to the villa inference layout (fixes a silent `missing_keys=244` problem, see below) |
-| `scripts/fiber_score.py` | optional triage of many segments by visibility of the papyrus fibre grid |
+| `tests/test_grid_resize.js` | checks that changing the grid size in the editor keeps every offset at its physical position |
 | `pipeline.sh` | the two steps below as one script |
 | `examples/offsets_PHerc0846B_seed_3170_fwd.json` | the offsets used for the figure above |
 
@@ -87,7 +90,7 @@ python scripts/depth_sweep.py work/render_47.zarr argus-v3.pth work/sweep --kmin
 For each k it writes `work/sweep/k_<k>/prediction.tif` (and `prediction_reverse.tif` with
 `--directions forward,reverse`). This is exactly `infer --layer-start s --layer-end s+17` with
 `s = (n−1)//2 + k − 8`, with the model loaded once. On a 3640 × 3640 px segment one offset takes ~60 s
-(RTX‑class GPU), so a full −15…+15 sweep is ~30 min per direction.
+(RTX‑class GPU; much slower on CPU), so a full −15…+15 sweep is ~30 min per direction on a GPU.
 
 ![depth sweep](docs/depth_sweep_strip_846B.jpg)
 *One cell of the 846B segment at k = −9…+9: strokes are sharp only in a narrow depth range, and that
@@ -171,9 +174,10 @@ bash pipeline.sh apply   surface/ work/ s3://.../volume.zarr/ offsets.json forwa
   villa checkpoints store 508 keys (every weight also under an `.all_modules.` alias). Wrapping the
   fine-tune as `state_dict` makes `infer` load with `missing_keys=244` – part of the network silently
   stays uninitialised. `convert_inkswarm_checkpoint.py` writes a correct file (`missing_keys=0`).
-- **Triage.** `fiber_score.py` on a fast low-resolution render (`--group-idx 1 --num-slices 7`) separates
-  surfaces that follow one sheet (crossed fibre grid, score ≳ 3) from surfaces that cut through wraps
-  (swirls, score ≲ 2.9), which is worth doing before spending GPU time on a sweep.
+- **Grid size.** Changing the grid in the editor resamples the offsets: each new cell takes the offset
+  of the old cell under its centre (enlarging then going back restores the original grid exactly;
+  shrinking keeps one value per large cell). The same offsets entered at 10 × 10 or 20 × 20 give the same
+  surface within 0.08 voxel. `node tests/test_grid_resize.js interface/template.html` runs the check.
 - **Limits.** The editor shows each cell at its own depth without the blending; the corrected surface is
   smoother at cell borders. The offsets are chosen by eye on the model output, so the tool can also make
   noise look letter-like: compare with the original surface and, when possible, with a second model

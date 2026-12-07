@@ -42,12 +42,18 @@ def offset_canvas(offsets, grid, h, w, blend):
     """Blended offset map on the render canvas (h x w)."""
     cw, ch = w / grid, h / grid
     total = np.zeros((h, w), np.float32); weight = np.zeros((h, w), np.float32)
+    pad = int(np.ceil(4.5 * blend)) + 2          # the Gaussian is negligible beyond this margin
     for cell, k in offsets.items():
         r, q = ROWS.index(cell[0]), int(cell[1:]) - 1
-        m = np.zeros((h, w), np.float32)
-        m[int(r * ch):int((r + 1) * ch), int(q * cw):int((q + 1) * cw)] = 1
+        y0, y1, x0, x1 = int(r * ch), int((r + 1) * ch), int(q * cw), int((q + 1) * cw)
+        wy0, wy1, wx0, wx1 = max(y0 - pad, 0), min(y1 + pad, h), max(x0 - pad, 0), min(x1 + pad, w)
+        m = np.zeros((wy1 - wy0, wx1 - wx0), np.float32)
+        m[y0 - wy0:y1 - wy0, x0 - wx0:x1 - wx0] = 1
+        # blur only a window around the cell. Inside the canvas the window has `pad` px of zeros on each side,
+        # so the default "reflect" boundary only reflects zeros there; at the canvas edges it matches the
+        # full-canvas filter exactly.
         wgt = np.clip(ndi.gaussian_filter(m, blend) * 1.2, 0, 1)
-        total += wgt * float(k); weight += wgt
+        total[wy0:wy1, wx0:wx1] += wgt * float(k); weight[wy0:wy1, wx0:wx1] += wgt
     # cells next to unset cells fade towards 0; overlaps between set cells are averaged
     return np.where(weight > 1, total / np.maximum(weight, 1e-6), total)
 
