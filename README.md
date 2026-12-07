@@ -20,7 +20,7 @@ The toolkit:
 ![before / after](docs/before_after_846B.jpg)
 *PHerc0846B, segment seed_3170_3561_6594: Argus‑v3 on the original VC3D surface (top) and on the
 surface corrected with the editor (bottom, 15×15 grid, 65 cells moved by −11…+7 voxels).*
-**Interactive before/after slider:** [](docs/compare/index.html) (open locally, or via GitHub Pages).
+**Interactive before/after slider:** [`docs/compare/index.html`](docs/compare/index.html) (open locally, or via GitHub Pages).
 
 All formats are the community ones: **tifxyz** surfaces in and out, **OME‑Zarr** renders from
 `vc_render_tifxyz`, predictions from `vesuvius.ink_detection.inference.infer` (villa).
@@ -142,7 +142,8 @@ vc_render_tifxyz --volume <volume> --segmentation work/surface_corrected --zarr-
 python -m vesuvius.ink_detection.inference.infer work/corrected_28.zarr argus-v3.pth work/pred/prediction.tif \
   --overlap 0.5 --blend-mode hann --direction forward
 python scripts/make_views.py work/pred/prediction.tif work/corrected_28.zarr work/views --offsets offsets.json
-python scripts/make_compare.py work/sweep/k_0/prediction.tif work/pred/prediction.tif work/compare \n  --before-label "original surface" --after-label "after depth offsets"
+python scripts/make_compare.py work/sweep/k_0/prediction.tif work/pred/prediction.tif work/compare \
+  --before-label "original surface" --after-label "after depth offsets"
 ```
 
 ![annotated](docs/annotated_offsets_846B.jpg)
