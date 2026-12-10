@@ -116,10 +116,16 @@ range changes from one region of the surface to another.*
 
 ```bash
 python scripts/export_previews.py work/sweep work/editor --kmin -15 --kmax 15 --direction forward --render work/render_47.zarr
-python scripts/make_interface.py work/editor --name "PHerc0846B seed_3170 fwd" --kmin -15 --kmax 15 --file offsets.json
+python scripts/make_interface.py work/editor --name "PHerc0846B seed_3170 fwd" --kmin -15 --kmax 15 --file offsets.json \
+    --tifxyz surface_in/ --render work/render_47.zarr
 ```
 
 Open `work/editor/index.html` in the browser (double click; no web server needed).
+
+With `--tifxyz` the page shows a **1 cm scale bar** (bottom left, can be hidden). The scale comes from the
+median vertex spacing of the mesh and the voxel size of the scan, read from the render metadata (`--render`),
+then from the `meta.json` of the surface; `--voxel-um` sets it by hand. Scans differ (8.64 µm, 9.362 µm…),
+so the voxel size is never assumed: without it the page has no scale bar.
 
 ### 4. Set the offsets in the editor
 
